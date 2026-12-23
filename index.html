@@ -30,7 +30,7 @@ header .w{display:flex;gap:12px 20px;align-items:center;flex-wrap:wrap;padding-b
 #home{font:700 22px "Familjen Grotesk",sans-serif;padding:0}
 #q{flex:1 1 220px;min-height:44px;border:2px solid var(--line);border-radius:10px;background:var(--bg);padding:6px 14px;font-size:16px}
 </style>
-<header><div class="w"><button id="home">Révisions S3</button><input id="q" type="search" placeholder="Chercher dans les 6 603 cartes" aria-label="Chercher une carte"></div></header>
+<header><div class="w"><button id="home">Révisions S3</button><button id="tout" class="b2" aria-pressed="false">Toutes les cartes</button><input id="q" type="search" placeholder="Chercher dans les 6 603 cartes" aria-label="Chercher une carte"></div></header>
 <main id="m"><div class="w"><h1>Tes matières du S3</h1><p>Chargement des cartes…</p></div></main>
 <footer class="w dim" style="padding-block:40px;font-size:15px"><p>Cartes extraites du paquet Gizmo « S3 » de Belladone, le 23 décembre 2026. <span id="sync"></span></p></footer>
 <style>
@@ -94,7 +94,7 @@ DECKS.forEach(([id,p,name,n])=>{D[id]={id,p,name,n,kids:[],cards:[]};if(p)D[p].k
 const root=id=>{while(D[id].p)id=D[id].p;return id};
 subs.forEach((s,i)=>D[s].col=COL[i%COL.length]);
 const all=id=>[...D[id].cards,...D[id].kids.flatMap(all)];
-const size=id=>D[id].n+D[id].kids.reduce((a,k)=>a+size(k),0);
+const size=id=>(ready?D[id].cards.length:D[id].n)+D[id].kids.reduce((a,k)=>a+size(k),0);
 const path=id=>{const r=[];for(;id;id=D[id].p)r.unshift(id);return r};
 let CARDS=[],byId={},ready=false,view={v:'home'},S=null;
 
@@ -104,7 +104,7 @@ let P={};try{P=JSON.parse(localStorage.getItem('s3-prog')||'{}')}catch(e){}
 const seen=c=>P[c[0]]&&P[c[0]][3]>0,due=c=>seen(c)&&P[c[0]][1]<=day(),known=c=>seen(c)&&P[c[0]][0]>=3,failed=c=>seen(c)&&P[c[0]][0]===0;
 let db=null,uid=null;const loaded={},timers={},busy={};
 const local=()=>{try{localStorage.setItem('s3-prog',JSON.stringify(P))}catch(e){}};
-const mine=s=>{const o={};all(s).forEach(c=>{if(P[c[0]])o[c[0]]=P[c[0]]});return o};
+const mine=s=>{const o={};Object.values(byId).filter(c=>root(c[1])===s).forEach(c=>{if(P[c[0]])o[c[0]]=P[c[0]]});return o};
 const push=s=>{if(!db||!loaded[s])return;clearTimeout(timers[s]);timers[s]=setTimeout(async()=>{if(busy[s])return push(s);busy[s]=1;try{await db.doc('data/users/'+uid+'/m'+s).set({c:mine(s)});sync('Progression enregistrée dans ton compte.')}catch(e){sync('Progression gardée dans ce navigateur seulement.')}busy[s]=0},1500)};
 const sync=t=>$('#sync').textContent=t;
 const put=(c,v)=>{P[c[0]]=v;local();push(root(c[1]))};
@@ -138,6 +138,27 @@ const answer=c=>{const[, ,t,f,b,x]=c;
   return x.map(p=>fmt(p[0])+' → '+fmt(p[1])).join('<br>')};
 const bar=(cs,n)=>'<div class="bar"><span style="width:'+(100*cs.filter(known).length/(n||1))+'%"></span></div>';
 
+/* Programme session 1 : on masque sans supprimer, la progression est conservée */
+const HORS_DECKS=['Psychopathologie/TD','Psycho Cognitive/TD/Le Langage/TD3 - Multimodalité de la parole'];
+const HORS_CARTES=new Set([
+  // interactions de 2nd ordre (méthodologie)
+  4130764440,4131075551,4131075552,4378295171,4378295172,4378295173,4378295475,4378295476,4378295477,
+  // doublons
+  4225100781,4224919663,4224920372,4224920376,4224920882,4224926614,4224926877,4224925480,4225105956,5410283935]);
+const SECOND=new Set([4013339324,4034244879,4059219368,4070140444,4070141014,4093371994,4093397906,4098875750,4131065658,4131075206,4158233500,4205286673,4205294191,4224915992,4224916441,4224917049,4224917512,4224918401,4224919087,4224919088,4224920374,4224920375,4224920883,4224922011,4224922012,4224922013,4224922682,4224922962,4224922963,4224923508,4224923509,4224924030,4224924987,4224926879,4225099405,4225106856,4280428311,4553235875,4553240375,4583303622,4584366711,4586798223,4586800008,4586800875,4586801580,4649077774,4747343302,4747353719,4747354925,4747354928,4801424721,4860954409,4860958274,4863739880,4863739881,4863744598,4863744602,4863748231,4913558355,4913559179,4913559870,4913560125,4953393728,4953394040,4953408861,4988626678,5050172718,5115837040,5115845117,5217354173,5217355174,5233478907,5233479606,5252226660,5252226767,5738975194,5738975197,5752676848,5917377641]);
+let tout=false; // version allégée à chaque ouverture
+const horsDeck=id=>HORS_DECKS.includes(path(id).map(p=>D[p].name.replace(' ✔️','')).join('/'))||(D[id].p?horsDeck(D[id].p):false);
+function trier(){
+  Object.values(D).forEach(d=>d.cards=[]);
+  CARDS=Object.values(byId).filter(c=>tout||!(HORS_CARTES.has(c[0])||horsDeck(c[1])||SECOND.has(c[0])));
+  CARDS.forEach(c=>D[c[1]].cards.push(c));
+  $('#tout').setAttribute('aria-pressed',tout);
+  $('#tout').className=tout?'b':'b2';
+  $('#tout').textContent=tout?'Revenir à la version allégée':'Toutes les cartes';
+  $('#q').placeholder='Chercher dans les '+nf(CARDS.length)+' cartes';
+}
+$('#tout').onclick=()=>{if(!ready)return;tout=!tout;trier();draw();scrollTo(0,0)};
+
 /* Vues */
 const color=id=>document.documentElement.style.setProperty('--c',id?D[root(id)].col:'#ffcf3f');
 function home(){color();const d=CARDS.filter(due).length,s=CARDS.filter(seen).length,k=CARDS.filter(known).length;
@@ -146,7 +167,7 @@ let opt={mode:'quiz',pool:'auto',n:'20'};try{Object.assign(opt,JSON.parse(localS
 const sel=(k,l,o)=>'<label>'+l+'<select id="o-'+k+'" data-o="'+k+'">'+o.map(([v,t])=>'<option value="'+v+'"'+(opt[k]===v?' selected':'')+'>'+t+'</option>').join('')+'</select></label>';
 function deck(id){color(id);const d=D[id],cs=all(id),n=size(id),pa=path(id).slice(0,-1);
   M.innerHTML='<section class="head"><div class="w"><nav class="crumb" aria-label="Fil"><button data-d="">Matières</button>'+pa.map(p=>'<span>/</span><button data-d="'+p+'">'+esc(D[p].name)+'</button>').join('')+'</nav><h1>'+esc(d.name)+'</h1><p class="stat"><span><b>'+nf(n)+'</b>cartes</span><span><b>'+nf(cs.filter(c=>!seen(c)).length)+'</b>nouvelles</span><span><b>'+nf(cs.filter(due).length)+'</b>à revoir</span><span><b>'+nf(cs.filter(known).length)+'</b>maîtrisées</span></p><div class="go">'+sel('mode','Mode',[['quiz','Quiz corrigé'],['flash','Flashcards']])+sel('pool','Cartes',[['auto','À revoir, puis nouvelles'],['new','Nouvelles'],['bad','Ratées'],['all','Toutes, au hasard']])+sel('n','Nombre',[['10','10'],['20','20'],['50','50'],['9999','Toutes']])+'<button class="b" data-a="start" data-id="'+id+'"'+(ready?'':' disabled')+'>Commencer</button></div><p id="msg" role="status" style="margin-top:10px"></p></div></section>'
-  +(d.kids.length?'<section class="w sec"><h2>Sous-paquets</h2>'+d.kids.map(k=>{const c=all(k),kn=size(k);return '<div class="row"><button data-d="'+k+'"><b>'+esc(D[k].name)+'</b><small>'+pl(kn,'carte')+(D[k].kids.length?', '+pl(D[k].kids.length,'sous-paquet').replace('souss-','sous-'):'')+'</small></button>'+bar(c,kn)+'<button class="b2" data-a="start" data-id="'+k+'" aria-label="Réviser '+esc(D[k].name)+'">Réviser</button></div>'}).join('')+'</section>':'')
+  +(d.kids.length?'<section class="w sec"><h2>Sous-paquets</h2>'+d.kids.filter(k=>size(k)).map(k=>{const c=all(k),kn=size(k);return '<div class="row"><button data-d="'+k+'"><b>'+esc(D[k].name)+'</b><small>'+pl(kn,'carte')+(D[k].kids.length?', '+pl(D[k].kids.length,'sous-paquet').replace('souss-','sous-'):'')+'</small></button>'+bar(c,kn)+'<button class="b2" data-a="start" data-id="'+k+'" aria-label="Réviser '+esc(D[k].name)+'">Réviser</button></div>'}).join('')+'</section>':'')
   +(d.cards.length?'<section class="w sec"><h2>'+(d.kids.length?'Cartes de ce paquet':'Cartes')+'</h2><div id="ls"></div></section>':'')
   +(cs.some(seen)?'<div class="w"><button class="b2" data-a="reset" data-id="'+id+'">Remettre ce paquet à zéro</button></div>':'');
   if(d.cards.length)list($('#ls'),d.cards)}
@@ -215,7 +236,7 @@ addEventListener('keydown',e=>{if(!S||e.ctrlKey||e.metaKey||e.altKey||/INPUT|SEL
 const h=self.claude?.hot;let resume=null;
 h?.snapshot?.(()=>({view,s:S&&{ids:S.cards.map(c=>c[0]),bad:S.bad.map(c=>c[0]),i:S.i+(S.done&&S.mode==='quiz'?1:0),ok:S.ok,mode:S.mode,back:S.back}}));
 const boot=async d=>{resume=d&&d.view?d:null;const m=location.hash.match(/^#d-(\d+)$/);if(m&&D[m[1]])view={v:'deck',id:+m[1]};draw();
-  try{CARDS=JSON.parse(document.getElementById('cartes').textContent);CARDS.forEach(c=>{byId[c[0]]=c;D[c[1]].cards.push(c)});ready=true}
+  try{CARDS=JSON.parse(document.getElementById('cartes').textContent);CARDS.forEach(c=>{byId[c[0]]=c});trier();ready=true}
   catch(e){M.innerHTML='<div class="w sec"><h1>Les cartes n’ont pas pu être chargées</h1><p>Recharge la page pour réessayer.</p></div>';return}
   if(resume){view=resume.view;const s=resume.s;if(s){S={cards:s.ids.map(i=>byId[i]).filter(Boolean),bad:s.bad.map(i=>byId[i]).filter(Boolean),i:s.i,ok:s.ok,mode:s.mode,back:s.back,undo:[]};show()}else{if(view.v==='find')$('#q').value=view.t;draw()}}else draw();
   cloud()};
